@@ -411,7 +411,7 @@ export const startTunnel = (params: StartTunnelParams) =>
   invoke<TunnelSummary>("tunnel_start", { params });
 
 export const stopTunnel = (id: string) =>
-  invoke<TunnelSummary>("tunnel_stop", { id });
+  invoke<boolean>("tunnel_stop", { id });
 
 export const listTunnels = () =>
   invoke<TunnelSummary[]>("tunnel_list");

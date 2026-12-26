@@ -687,6 +687,7 @@ function AppContent() {
                 kind: "local",
                 shell,
                 initialCommands: allSteps,
+                  startupCommands: allSteps,
               },
             },
           },
@@ -717,10 +718,12 @@ function AppContent() {
                   profileName: prof.name,
                   host: prof.host,
                   initialCommands: allSteps,
+                  startupCommands: allSteps,
                 }
               : {
                   kind: "local",
                   initialCommands: allSteps,
+                  startupCommands: allSteps,
                 },
           },
         },
@@ -791,6 +794,7 @@ function AppContent() {
                 kind: "local",
                 shell,
                 initialCommands: allSteps,
+                  startupCommands: allSteps,
               },
             },
           },
@@ -821,10 +825,12 @@ function AppContent() {
                   profileName: prof.name,
                   host: prof.host,
                   initialCommands: allSteps,
+                  startupCommands: allSteps,
                 }
               : {
                   kind: "local",
                   initialCommands: allSteps,
+                  startupCommands: allSteps,
                 },
           },
         },
@@ -968,6 +974,7 @@ function AppContent() {
 
       const gridPanes: Pane[] = gridTerminals.map((t) => {
         const prof = t.targetKind === "ssh" && t.profileId ? profiles.find((p) => p.id === t.profileId) : undefined;
+        const parsedCmds = parseStartupCommands(t.startupCommand);
         const content: TabContentState = prof
           ? {
               kind: "ssh",
@@ -976,13 +983,19 @@ function AppContent() {
               initialSubView: "terminal",
               profileName: prof.name,
               host: prof.host,
-              initialCommands: parseStartupCommands(t.startupCommand),
+              initialCommands: parsedCmds,
+              startupCommands: parsedCmds,
+              workspaceId: ws.id,
+              workspaceTerminalPosition: t.position,
             }
           : {
               kind: "local",
               shell: t.shell,
               cwd: t.cwd,
-              initialCommands: parseStartupCommands(t.startupCommand),
+              initialCommands: parsedCmds,
+              startupCommands: parsedCmds,
+              workspaceId: ws.id,
+              workspaceTerminalPosition: t.position,
             };
         return {
           id: genId("pane"),
@@ -1003,6 +1016,7 @@ function AppContent() {
 
       const overflowTabs: Tab[] = overflowTerminals.map((t) => {
         const prof = t.targetKind === "ssh" && t.profileId ? profiles.find((p) => p.id === t.profileId) : undefined;
+        const parsedCmds = parseStartupCommands(t.startupCommand);
         return {
           id: genId("tab"),
           layout: {
@@ -1018,13 +1032,19 @@ function AppContent() {
                     initialSubView: "terminal",
                     profileName: prof.name,
                     host: prof.host,
-                    initialCommands: parseStartupCommands(t.startupCommand),
+                    initialCommands: parsedCmds,
+                    startupCommands: parsedCmds,
+                    workspaceId: ws.id,
+                    workspaceTerminalPosition: t.position,
                   }
                 : {
                     kind: "local",
                     shell: t.shell,
                     cwd: t.cwd,
-                    initialCommands: parseStartupCommands(t.startupCommand),
+                    initialCommands: parsedCmds,
+                    startupCommands: parsedCmds,
+                    workspaceId: ws.id,
+                    workspaceTerminalPosition: t.position,
                   },
             },
           },
@@ -1044,6 +1064,7 @@ function AppContent() {
     } else {
       const newTabs: Tab[] = ws.terminals.map((t) => {
         const prof = t.targetKind === "ssh" && t.profileId ? profiles.find((p) => p.id === t.profileId) : undefined;
+        const parsedCmds = parseStartupCommands(t.startupCommand);
         return {
           id: genId("tab"),
           layout: {
@@ -1059,13 +1080,19 @@ function AppContent() {
                     initialSubView: "terminal",
                     profileName: prof.name,
                     host: prof.host,
-                    initialCommands: parseStartupCommands(t.startupCommand),
+                    initialCommands: parsedCmds,
+                    startupCommands: parsedCmds,
+                    workspaceId: ws.id,
+                    workspaceTerminalPosition: t.position,
                   }
                 : {
                     kind: "local",
                     shell: t.shell,
                     cwd: t.cwd,
-                    initialCommands: parseStartupCommands(t.startupCommand),
+                    initialCommands: parsedCmds,
+                    startupCommands: parsedCmds,
+                    workspaceId: ws.id,
+                    workspaceTerminalPosition: t.position,
                   },
             },
           },
@@ -1135,6 +1162,7 @@ function AppContent() {
             profileName: targetProfile.name,
             host: targetProfile.host,
             initialCommands: steps,
+            startupCommands: steps,
             macroId: macro.id,
             macroName: macro.name,
           },
@@ -1158,6 +1186,7 @@ function AppContent() {
               profileName: targetProfile.name,
               host: targetProfile.host,
               initialCommands: steps,
+              startupCommands: steps,
               macroId: macro.id,
               macroName: macro.name,
             },
@@ -1182,6 +1211,7 @@ function AppContent() {
             kind: "local",
             shell,
             initialCommands: steps,
+            startupCommands: steps,
             macroId: macro.id,
             macroName: macro.name,
           },
@@ -1200,6 +1230,7 @@ function AppContent() {
               kind: "local",
               shell,
               initialCommands: steps,
+              startupCommands: steps,
               macroId: macro.id,
               macroName: macro.name,
             },
@@ -1509,6 +1540,12 @@ function AppContent() {
     );
   };
 
+  const handleReloadTab = (tabId: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, reloadSignal: (t.reloadSignal ?? 0) + 1 } : t))
+    );
+  };
+
   const handleCloseOtherTabs = (tabId: string) => {
     setTabs((prev) => prev.filter((t) => t.id === tabId || t.isLocked));
     if (tabId !== "dashboard") {
@@ -1566,13 +1603,30 @@ function AppContent() {
       canClose: false,
       isLocked: false,
     },
-    ...tabs.map((t) => ({
-      id: t.id,
-      title: tabTitle(t),
-      icon: tabIcon(t),
-      canClose: !t.isLocked,
-      isLocked: !!t.isLocked,
-    })),
+    ...tabs.map((t) => {
+      const isMultiPane = t.layout.kind === "tree" || t.layout.kind === "split";
+      const panesInTab =
+        t.layout.kind === "tree"
+          ? collectPanes(t.layout.root)
+          : t.layout.kind === "split"
+          ? t.layout.panes
+          : [t.layout.pane];
+      const hasReloadablePane = panesInTab.some(
+        (p) =>
+          (p.content.kind === "local" || p.content.kind === "ssh") &&
+          ((p.content.startupCommands?.length ?? 0) > 0 ||
+            p.content.macroId != null ||
+            p.content.workspaceId != null)
+      );
+      return {
+        id: t.id,
+        title: tabTitle(t),
+        icon: tabIcon(t),
+        canClose: !t.isLocked,
+        isLocked: !!t.isLocked,
+        canReload: isMultiPane && hasReloadablePane,
+      };
+    }),
   ];
 
   const sidebarElement = (
@@ -1726,6 +1780,7 @@ function AppContent() {
           onToggleLock={handleToggleLockTab}
           onCloseOthers={handleCloseOtherTabs}
           onCloseToRight={handleCloseTabsToRight}
+          onReloadTab={handleReloadTab}
         />
 
         <div className="relative min-w-0 min-h-0 flex-1">
@@ -1893,6 +1948,8 @@ function AppContent() {
                       setShowServerModal(true);
                     }}
                     onOpenMacroSidesheet={handleOpenMacroSidesheet}
+                    workspaces={workspaces}
+                    reloadSignal={tab.reloadSignal}
                   />
                 ) : tab.layout.kind === "single" ? (() => {
                   const singlePane = tab.layout.pane;
@@ -1920,6 +1977,8 @@ function AppContent() {
                           setShowServerModal(true);
                         }}
                         onOpenMacroSidesheet={handleOpenMacroSidesheet}
+                        workspaces={workspaces}
+                        reloadSignal={tab.reloadSignal}
                       />
                     </div>
                   );
@@ -1948,6 +2007,8 @@ function AppContent() {
                           setShowServerModal(true);
                         }}
                         onOpenMacroSidesheet={handleOpenMacroSidesheet}
+                        workspaces={workspaces}
+                        reloadSignal={tab.reloadSignal}
                       />
                     </div>
                   ))

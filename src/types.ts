@@ -203,6 +203,9 @@ export type TabContentState =
       cwd?: string;
       profileId?: number;
       initialCommands?: string[];
+      startupCommands?: string[];
+      workspaceId?: number;
+      workspaceTerminalPosition?: number;
       macroId?: number;
       macroName?: string;
     }
@@ -214,6 +217,9 @@ export type TabContentState =
       profileName?: string;
       host?: string;
       initialCommands?: string[];
+      startupCommands?: string[];
+      workspaceId?: number;
+      workspaceTerminalPosition?: number;
       macroId?: number;
       macroName?: string;
     }
@@ -251,5 +257,6 @@ export interface Tab {
   activePaneId?: string;
   maximizedPaneId?: string;
   isLocked?: boolean;
+  reloadSignal?: number;
 }
 

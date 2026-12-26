@@ -51,6 +51,34 @@ interface DiagnosisResult {
 function analyzeSshError(error: string, host?: string, port = 22, username = "root"): DiagnosisResult {
   const errLower = error.toLowerCase();
 
+  // 0. SSH Host Key Changed / Verification Failed
+  if (
+    errLower.includes("remote host identification has changed") ||
+    errLower.includes("host key verification failed") ||
+    errLower.includes("failed to record ssh host key")
+  ) {
+    const removeTarget = port === 22 ? (host || "<host>") : `[${host || "<host>"}]:${port}`;
+    return {
+      categoryTitle: "SSH Host Key Verification Failed",
+      categoryDesc: `The SSH host key presented by ${host || "the server"} on port ${port} does not match the key previously saved in your local ~/.ssh/known_hosts file.`,
+      badgeLabel: "Host Key Mismatch",
+      badgeStatus: "danger",
+      items: [
+        {
+          icon: <Shield className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />,
+          title: "Possible Man-in-the-Middle Attack or Server Rebuild",
+          description: "If you did not recently reinstall this server or regenerate its SSH host keys, do not bypass this warning—someone could be intercepting your connection.",
+        },
+        {
+          icon: <TerminalIcon className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />,
+          title: "Remove the Old Host Key (If Expected)",
+          description: "After verifying the new server fingerprint out-of-band (e.g. via your cloud provider console), remove the old entry from known_hosts and reconnect:",
+          command: `ssh-keygen -R ${removeTarget}`,
+        },
+      ],
+    };
+  }
+
   // 1. Forcibly Closed / Connection Reset (OS Error 10054)
   if (
     errLower.includes("10054") ||

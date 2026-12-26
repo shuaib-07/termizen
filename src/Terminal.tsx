@@ -34,6 +34,7 @@ export interface TerminalHandle {
     haltOnError: boolean,
     onStep?: (index: number, exitCode: number | null) => void
   ) => Promise<boolean>;
+  restartCommands: (commands: string[]) => Promise<void>;
   abortMacro: () => void;
 }
 
@@ -165,6 +166,24 @@ const Terminal = forwardRef<
             }
           }
           return true;
+        },
+        async restartCommands(commands) {
+          const id = sessionIdRef.current;
+          if (id === null || commands.length === 0) return;
+
+          // Interrupt currently running command and wait briefly before replaying
+          await session.write(id, "\x03\r");
+          await new Promise((r) => setTimeout(r, 400));
+
+          for (let i = 0; i < commands.length; i++) {
+            if (sessionIdRef.current !== id) break;
+            activeCommandRef.current = commands[i];
+            passwordAttemptsRef.current = 0;
+            await session.write(id, `${commands[i]}\r`);
+            if (i < commands.length - 1) {
+              await new Promise((r) => setTimeout(r, 120));
+            }
+          }
         },
         abortMacro() {
           macroAbortedRef.current = true;

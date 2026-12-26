@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Columns2,
@@ -8,6 +8,7 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
+  RotateCw,
   Rows2,
   Terminal as TerminalIcon,
   X,
@@ -16,9 +17,9 @@ import {
 } from "lucide-react";
 import TabContent from "./TabContent";
 import { TerminalHandle, TerminalStatus } from "./Terminal";
-import { sshSession } from "./sessions";
+import { getMacroSteps, sshSession } from "./sessions";
 import type { MacroSummary, ProfileSummary, SaveMacroParams, SshConnectParams } from "./sessions";
-import type { Pane, ServerHubSubView } from "./types";
+import type { Pane, ServerHubSubView, WorkspaceSummary } from "./types";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DirectionAwareTabs } from "@/components/ui/direction-aware-tabs";
@@ -47,6 +48,8 @@ export default function PaneView({
   isMaximized = false,
   onToggleMaximize,
   onExtractToNewTab,
+  workspaces,
+  reloadSignal,
 }: {
   pane: Pane;
   canSplit: boolean;
@@ -70,16 +73,80 @@ export default function PaneView({
   isMaximized?: boolean;
   onToggleMaximize?: () => void;
   onExtractToNewTab?: () => void;
+  workspaces?: WorkspaceSummary[];
+  reloadSignal?: number;
 }) {
   const terminalRef = useRef<TerminalHandle>(null);
   const [, setStatus] = useState<TerminalStatus>("connecting");
   const initialSubView = pane.content.kind === "ssh" && pane.content.initialSubView ? pane.content.initialSubView : "terminal";
   const [subView, setSubView] = useState<ServerHubSubView>(initialSubView);
+  const [isReloading, setIsReloading] = useState(false);
+  const lastReloadSignalRef = useRef<number | undefined>(reloadSignal);
 
   const hasSession = pane.content.kind === "ssh" || pane.content.kind === "local";
   const currentProfileId = pane.content.kind === "ssh" || pane.content.kind === "local" ? pane.content.profileId : undefined;
   const isMacro = "macroId" in pane.content && pane.content.macroId != null;
   const isSshProfile = pane.content.kind === "ssh" && pane.content.profileId != null && !isMacro;
+
+  const canReload =
+    (pane.content.kind === "ssh" || pane.content.kind === "local") &&
+    ((pane.content.startupCommands?.length ?? 0) > 0 ||
+      pane.content.macroId != null ||
+      pane.content.workspaceId != null);
+
+  const handleReload = useCallback(async () => {
+    if (!hasSession || !terminalRef.current || isReloading) return;
+    const content = pane.content;
+    if (content.kind !== "local" && content.kind !== "ssh") return;
+
+    let commands: string[] | undefined;
+
+    // 1. Always pull the latest commands from the saved workspace definition if it still exists
+    if (content.workspaceId != null && workspaces) {
+      const ws = workspaces.find((w) => w.id === content.workspaceId);
+      const term = ws?.terminals.find((t) => t.position === content.workspaceTerminalPosition);
+      if (term?.startupCommand) {
+        const parsed = term.startupCommand
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => l.length > 0);
+        if (parsed.length > 0) commands = parsed;
+      }
+    }
+
+    // 2. Otherwise, if launched from a standalone macro, fetch the latest steps
+    if (!commands && content.macroId != null) {
+      try {
+        const latestSteps = await getMacroSteps(content.macroId);
+        if (latestSteps.length > 0) commands = latestSteps;
+      } catch {
+        // Fall back to snapshot if macro was deleted
+      }
+    }
+
+    // 3. Fallback to the snapshot captured at launch
+    if (!commands && content.startupCommands && content.startupCommands.length > 0) {
+      commands = content.startupCommands;
+    }
+
+    if (!commands || commands.length === 0) return;
+
+    setIsReloading(true);
+    try {
+      await terminalRef.current.restartCommands(commands);
+    } finally {
+      setIsReloading(false);
+    }
+  }, [hasSession, isReloading, pane.content, workspaces]);
+
+  useEffect(() => {
+    if (reloadSignal != null && reloadSignal !== lastReloadSignalRef.current) {
+      lastReloadSignalRef.current = reloadSignal;
+      if (canReload) {
+        void handleReload();
+      }
+    }
+  }, [reloadSignal, canReload, handleReload]);
 
   return (
     <div
@@ -173,6 +240,22 @@ export default function PaneView({
 
         <div className="flex-1" />
 
+        {canReload && (
+          <Tooltip content="Reload / rerun startup commands" side="bottom">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+              disabled={isReloading}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleReload();
+              }}
+            >
+              <RotateCw className={cn("h-3.5 w-3.5", isReloading && "animate-spin text-primary")} />
+            </Button>
+          </Tooltip>
+        )}
         {hasSession && subView === "terminal" && onOpenMacroSidesheet && (
           <Tooltip content="Open Macro Cockpit" side="bottom">
             <Button

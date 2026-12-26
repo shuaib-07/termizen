@@ -8,6 +8,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Lock,
+  RotateCw,
   Unlock,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -30,6 +31,7 @@ export interface TabItem {
   icon?: React.ReactNode;
   canClose?: boolean;
   isLocked?: boolean;
+  canReload?: boolean;
 }
 
 export default function TabBar({
@@ -45,6 +47,7 @@ export default function TabBar({
   onToggleLock,
   onCloseOthers,
   onCloseToRight,
+  onReloadTab,
 }: {
   tabs: TabItem[];
   activeId: string;
@@ -58,6 +61,7 @@ export default function TabBar({
   onToggleLock?: (id: string) => void;
   onCloseOthers?: (id: string) => void;
   onCloseToRight?: (id: string) => void;
+  onReloadTab?: (id: string) => void;
 }) {
   const pillLayoutId = useId();
 
@@ -168,31 +172,49 @@ export default function TabBar({
             label: t.title,
             icon: t.icon,
             actions:
-              t.id === "dashboard" ? null : t.isLocked ? (
-                <Tooltip content="Locked tab (click or right-click to unlock)" side="right">
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleLock?.(t.id);
-                    }}
-                    aria-label="Locked tab"
-                    className="inline-flex rounded p-0.5 text-amber-400/90 hover:text-amber-300 cursor-pointer"
-                  >
-                    <Lock className="h-3.5 w-3.5" />
-                  </span>
-                </Tooltip>
-              ) : t.canClose !== false ? (
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose(t.id);
-                  }}
-                  aria-label="Close tab"
-                  className="inline-flex rounded p-0.5 opacity-50 hover:opacity-100 hover:bg-accent cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </span>
-              ) : null,
+              t.id === "dashboard" ? null : (
+                <div className="inline-flex items-center gap-0.5">
+                  {t.canReload && onReloadTab && (
+                    <Tooltip content="Reload all panes in this tab" side="right">
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onReloadTab(t.id);
+                        }}
+                        aria-label="Reload all panes"
+                        className="inline-flex rounded p-0.5 opacity-60 hover:opacity-100 hover:bg-accent cursor-pointer"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" />
+                      </span>
+                    </Tooltip>
+                  )}
+                  {t.isLocked ? (
+                    <Tooltip content="Locked tab (click or right-click to unlock)" side="right">
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleLock?.(t.id);
+                        }}
+                        aria-label="Locked tab"
+                        className="inline-flex rounded p-0.5 text-amber-400/90 hover:text-amber-300 cursor-pointer"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                      </span>
+                    </Tooltip>
+                  ) : t.canClose !== false ? (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onClose(t.id);
+                      }}
+                      aria-label="Close tab"
+                      className="inline-flex rounded p-0.5 opacity-50 hover:opacity-100 hover:bg-accent cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </span>
+                  ) : null}
+                </div>
+              ),
             contextMenu: renderContextMenu(t),
           }))}
           activeId={activeId}
@@ -243,6 +265,20 @@ export default function TabBar({
                       )}
                       {tab.icon}
                       <span className="max-w-[140px] truncate">{tab.title}</span>
+                      {tab.canReload && onReloadTab && (
+                        <Tooltip content="Reload all panes in this tab" side="bottom">
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onReloadTab(tab.id);
+                            }}
+                            aria-label="Reload all panes"
+                            className="inline-flex items-center rounded p-0.5 opacity-60 hover:opacity-100 hover:bg-accent cursor-pointer"
+                          >
+                            <RotateCw className="h-3 w-3" />
+                          </span>
+                        </Tooltip>
+                      )}
                       {tab.isLocked ? (
                         <Tooltip content="Locked tab (click or right-click to unlock)" side="bottom">
                           <span

@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback, useMemo, useEffect } from "react";
-import { Pane, PaneNode } from "@/types";
+import { Pane, PaneNode, WorkspaceSummary } from "@/types";
 import { collectPanes, countPanes, collectLayout } from "@/utils/paneTree";
 import { SplitDivider } from "./SplitDivider";
 import { PaneDropOverlay, DropZone } from "./PaneDropOverlay";
@@ -31,6 +31,8 @@ export interface PaneTreeViewProps {
   onEditProfile?: (profile: ProfileSummary) => void;
   onAddNewServer?: () => void;
   onOpenMacroSidesheet?: (profileId?: number, terminalRef?: React.RefObject<TerminalHandle | null>) => void;
+  workspaces?: WorkspaceSummary[];
+  reloadSignal?: number;
 }
 
 interface DragState {
@@ -67,6 +69,8 @@ export const PaneTreeView: React.FC<PaneTreeViewProps> = ({
   onEditProfile,
   onAddNewServer,
   onOpenMacroSidesheet,
+  workspaces,
+  reloadSignal,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const totalPanes = useMemo(() => countPanes(root), [root]);
@@ -311,6 +315,8 @@ export const PaneTreeView: React.FC<PaneTreeViewProps> = ({
               onEditProfile={onEditProfile}
               onAddNewServer={onAddNewServer}
               onOpenMacroSidesheet={onOpenMacroSidesheet}
+              workspaces={workspaces}
+              reloadSignal={reloadSignal}
             />
           </div>
         );

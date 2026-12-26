@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -9,16 +10,87 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;
 
-pub struct SshClientHandler;
+pub struct SshClientHandler {
+    host: String,
+    port: u16,
+    verification_error: Arc<Mutex<Option<String>>>,
+}
+
+impl SshClientHandler {
+    pub fn new(host: String, port: u16, verification_error: Arc<Mutex<Option<String>>>) -> Self {
+        Self {
+            host,
+            port,
+            verification_error,
+        }
+    }
+}
+
+fn known_hosts_path() -> Result<PathBuf, String> {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .ok_or_else(|| "Could not determine user home directory for known_hosts".to_string())?;
+    Ok(home.join(".ssh").join("known_hosts"))
+}
 
 impl client::Handler for SshClientHandler {
     type Error = russh::Error;
 
-    // ponytail: accept any host key for this slice. Real fingerprint
-    // verification / known_hosts (russh::keys::check_known_hosts) needed
-    // before this leaves prototype — right now it's MITM-able.
-    async fn check_server_key(&mut self, _server_public_key: &PublicKey) -> Result<bool, Self::Error> {
-        Ok(true)
+    async fn check_server_key(&mut self, server_public_key: &PublicKey) -> Result<bool, Self::Error> {
+        let kh_path = match known_hosts_path() {
+            Ok(p) => p,
+            Err(e) => {
+                *self.verification_error.lock().await = Some(e);
+                return Ok(false);
+            }
+        };
+
+        let target = if self.port == 22 {
+            self.host.clone()
+        } else {
+            format!("[{}]:{}", self.host, self.port)
+        };
+
+        match check_known_hosts_path(&self.host, self.port, server_public_key, &kh_path) {
+            Ok(true) => Ok(true),
+            Ok(false) => {
+                // Trust On First Use (TOFU): record the host key on first connection
+                // so subsequent connections are verified against it.
+                if let Err(e) = russh::keys::known_hosts::learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path) {
+                    *self.verification_error.lock().await = Some(format!(
+                        "Failed to record SSH host key for {} in {}: {}",
+                        target,
+                        kh_path.display(),
+                        e
+                    ));
+                    return Ok(false);
+                }
+                Ok(true)
+            }
+            Err(russh::keys::Error::KeyChanged { line }) => {
+                let fp = server_public_key.fingerprint(HashAlg::Sha256).to_string();
+                let alg = server_public_key.algorithm();
+                *self.verification_error.lock().await = Some(format!(
+                    "REMOTE HOST IDENTIFICATION HAS CHANGED for {} ({}: line {}). Presented {} key fingerprint: {}. Connection aborted to protect against a potential man-in-the-middle attack.",
+                    target,
+                    kh_path.display(),
+                    line,
+                    alg.as_str(),
+                    fp
+                ));
+                Ok(false)
+            }
+            Err(e) => {
+                *self.verification_error.lock().await = Some(format!(
+                    "SSH host key verification failed for {} ({}): {}",
+                    target,
+                    kh_path.display(),
+                    e
+                ));
+                Ok(false)
+            }
+        }
     }
 }
 
@@ -81,13 +153,24 @@ pub async fn authenticate(
     config.keepalive_interval = Some(std::time::Duration::from_secs(20));
     config.keepalive_max = 3;
     let config = Arc::new(config);
-    let mut handle = tokio::time::timeout(
+    let verification_error = Arc::new(Mutex::new(None));
+    let handler = SshClientHandler::new(host.to_string(), port, verification_error.clone());
+    let connect_res = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        client::connect(config, (host, port), SshClientHandler),
+        client::connect(config, (host, port), handler),
     )
     .await
-    .map_err(|_| "Connection timed out after 20 seconds".to_string())?
-    .map_err(|e| e.to_string())?;
+    .map_err(|_| "Connection timed out after 20 seconds".to_string())?;
+
+    let mut handle = match connect_res {
+        Ok(h) => h,
+        Err(e) => {
+            if let Some(reason) = verification_error.lock().await.take() {
+                return Err(reason);
+            }
+            return Err(e.to_string());
+        }
+    };
 
     let authenticated = match auth_method {
         "password" => {
